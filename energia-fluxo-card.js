@@ -29,7 +29,7 @@ class EnergiaFluxoCard extends HTMLElement {
     const {ini, fim} = this.intervalo();
     const chave = this.periodo + ':' + this.offset;
     if (this.cache[chave]) return this.cache[chave];
-    const ids = ['casa','geladeira','servidor','multimidia','refletor_frente','lampada_sala','lampada_varanda','lampada_cozinha','lampada_quarto','lampada_banheiro','lampada_espelho','lampada_lavanderia','refletor_fundo']
+    const ids = ['casa','geladeira','servidor','multimidia','refletor_frente','lampada_sala','lampada_varanda','lampada_cozinha','lampada_quarto','lampada_banheiro','lampada_espelho','lampada_lavanderia','refletor_fundo','iluminacao']
       .map(i => 'sensor.energia_consumo_' + i);
     const res = await this._hass.callWS({
       type: 'recorder/statistics_during_period',
@@ -53,12 +53,16 @@ class EnergiaFluxoCard extends HTMLElement {
       ['lampada_cozinha','Lâmpada Cozinha'],['lampada_quarto','Lâmpada Quarto'],['lampada_banheiro','Lâmpada Banheiro'],
       ['lampada_espelho','Lâmpada Espelho'],['lampada_lavanderia','Lâmpada Lavanderia'],['refletor_fundo','Refletor Fundo']
     ].map(([id,nome]) => ({id, nome, kwh: val(id)}));
-    const ilum = lamps.reduce((s,l)=>s+l.kwh,0);
+    const somaLamps = lamps.reduce((s,l)=>s+l.kwh,0);
+    const grupoIlum = val('iluminacao');
+    const ilum = grupoIlum >= somaLamps * 0.9 ? grupoIlum : somaLamps;
+    const custoSensor = (ids, kwh) => { for (const id of ids) { const c = this.v(id); if (c > 0) return c; } return kwh * tarifa; };
+    const custoCasa = this.offset === 0 ? custoSensor([`sensor.energia_consumo_casa_${p}_cost`], total) : total * tarifa;
     const grupos = [
-      {nome:'Geladeira', kwh:val('geladeira'), cor:'#2E7CD6', claro:'#B9D6F2'},
-      {nome:'Servidor', kwh:val('servidor'), cor:'#1E9E8A', claro:'#B7E4DC'},
-      {nome:'Multimídia', kwh:val('multimidia'), cor:'#7C5CD6', claro:'#D8CCF5'},
-      {nome:'Iluminação', kwh:ilum, cor:'#D99A2B', claro:'#F3DFB2'}
+      {nome:'Geladeira', kwh:val('geladeira'), custo:this.offset===0?custoSensor([`sensor.energia_geladeira_energy_${p==='dia'?'daily':p==='semana'?'weekly':'monthly'}_cost`,`sensor.energia_consumo_geladeira_${p}_cost`],val('geladeira')):val('geladeira')*tarifa, cor:'#2E7CD6', claro:'#B9D6F2'},
+      {nome:'Servidor', kwh:val('servidor'), custo:this.offset===0?custoSensor([`sensor.energia_servidor_energy_${p==='dia'?'daily':p==='semana'?'weekly':'monthly'}_cost`,`sensor.energia_consumo_servidor_${p}_cost`],val('servidor')):val('servidor')*tarifa, cor:'#1E9E8A', claro:'#B7E4DC'},
+      {nome:'Multimídia', kwh:val('multimidia'), custo:this.offset===0?custoSensor([`sensor.energia_multimidia_energy_${p==='dia'?'daily':p==='semana'?'weekly':'monthly'}_cost`,`sensor.energia_consumo_multimidia_${p}_cost`],val('multimidia')):val('multimidia')*tarifa, cor:'#7C5CD6', claro:'#D8CCF5'},
+      {nome:'Iluminação', kwh:ilum, custo:this.offset===0?custoSensor([`sensor.energia_iluminacao_energy_${p==='dia'?'daily':p==='semana'?'weekly':'monthly'}_cost`],ilum):ilum*tarifa, cor:'#D99A2B', claro:'#F3DFB2'}
     ];
     const max = Math.max(...grupos.map(g=>g.kwh), 0.01);
     const ys = [46,140,234,328];
@@ -88,7 +92,7 @@ class EnergiaFluxoCard extends HTMLElement {
         <text x="266" y="${y+6}" text-anchor="middle" font-size="16" fill="${g.cor}">⚡</text>
         <text x="297" y="${y-10}" font-size="13" font-weight="800" fill="#16283C">${g.nome}${seta}</text>
         <text x="297" y="${y+6}" font-size="11" fill="#5A7186">${this.fmt(g.kwh)} kWh · ${pct}%</text>
-        <text x="297" y="${y+21}" font-size="11" font-weight="700" fill="${g.cor}">≈ R$ ${this.fmt(g.kwh*tarifa)}</text></g>`;
+        <text x="297" y="${y+21}" font-size="11" font-weight="700" fill="${g.cor}">≈ R$ ${this.fmt(g.custo)}</text></g>`;
     });
     svg += '</svg>';
     const pill = (id,label)=>`<button data-periodo="${id}" style="flex:1;padding:14px;border-radius:16px;letter-spacing:2px;font-weight:700;cursor:pointer;${p===id?'background:linear-gradient(135deg,#3B93E8,#1E6FC4);color:white;border:none;box-shadow:0 6px 14px rgba(30,111,196,.35)':'background:white;color:#5A7186;border:1px solid #CFE3F5'}">${label}</button>`;
@@ -112,7 +116,7 @@ class EnergiaFluxoCard extends HTMLElement {
     const somaW = agora.reduce((s,a)=>s+a.w,0);
     this.innerHTML = `<ha-card style="background:linear-gradient(180deg,#FFFFFF,#F4F9FE);border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(0,60,110,.08)">
       <div style="letter-spacing:4px;font-size:14px;color:#16283C;font-weight:800"><span style="color:#2E7CD6">⚡</span> ENERGIA EM FLUXO</div>
-      <div style="display:flex;align-items:center;gap:8px;font-size:14px;color:#5A7186;margin:5px 0 12px"><button data-nav="-1" style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px">‹</button><span style="flex:1">Casa ${rotulo}: <b style="color:#2E7CD6">${this.fmt(total)} kWh</b> · ≈ R$ ${this.fmt(total*tarifa)}</span><button data-nav="1" ${this.offset>=0?'disabled':''} style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px;${this.offset>=0?'opacity:.35':''}">›</button></div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:14px;color:#5A7186;margin:5px 0 12px"><button data-nav="-1" style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px">‹</button><span style="flex:1">Casa ${rotulo}: <b style="color:#2E7CD6">${this.fmt(total)} kWh</b> · ≈ R$ ${this.fmt(custoCasa)}</span><button data-nav="1" ${this.offset>=0?'disabled':''} style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px;${this.offset>=0?'opacity:.35':''}">›</button></div>
       <div style="display:flex;gap:10px;margin-bottom:6px">${pill('dia','DIA')}${pill('semana','SEMANA')}${pill('mes','MÊS')}</div>
       ${svg}
       <div style="font-size:12px;color:#778;margin:4px 0 10px">Toque num grupo para destacar · Iluminação abre os 9 itens</div>
