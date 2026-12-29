@@ -15,7 +15,9 @@ class EnergiaFluxoCard extends HTMLElement {
       const seg = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
       seg.setDate(seg.getDate() - ((seg.getDay()+6)%7) + this.offset*7);
       ini = seg; fim = new Date(seg); fim.setDate(fim.getDate()+7);
-      rotulo = this.offset===0 ? 'na semana' : 'semana de ' + ini.toLocaleDateString('pt-BR');
+      const fimSem = new Date(ini); fimSem.setDate(fimSem.getDate()+6);
+      const dd = d => String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0');
+      rotulo = 'semana de ' + dd(ini) + ' a ' + dd(fimSem);
     } else {
       ini = new Date(agora.getFullYear(), agora.getMonth() + this.offset, 1);
       fim = new Date(ini.getFullYear(), ini.getMonth()+1, 1);
