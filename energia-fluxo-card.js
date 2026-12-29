@@ -1,29 +1,66 @@
 class EnergiaFluxoCard extends HTMLElement {
-  setConfig(config) { this.config = config || {}; this.periodo = this.periodo || 'mes'; this.destaque = this.destaque ?? null; this.aberto = !!this.aberto; }
+  setConfig(config) { this.config = config || {}; this.periodo = this.periodo || 'mes'; this.offset = this.offset || 0; this.cache = this.cache || {}; this.destaque = this.destaque ?? null; this.aberto = !!this.aberto; }
   set hass(hass) { this._hass = hass; this.render(); }
   getCardSize() { return 12; }
   v(id) { const s = this._hass?.states[id]; return s ? (parseFloat(s.state) || 0) : 0; }
   fmt(n) { return n.toFixed(2).replace('.', ','); }
+  intervalo() {
+    const agora = new Date(); let ini, fim, rotulo;
+    const meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+    if (this.periodo === 'dia') {
+      ini = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + this.offset);
+      fim = new Date(ini); fim.setDate(fim.getDate()+1);
+      rotulo = this.offset===0 ? 'hoje' : ini.toLocaleDateString('pt-BR');
+    } else if (this.periodo === 'semana') {
+      const seg = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+      seg.setDate(seg.getDate() - ((seg.getDay()+6)%7) + this.offset*7);
+      ini = seg; fim = new Date(seg); fim.setDate(fim.getDate()+7);
+      rotulo = this.offset===0 ? 'na semana' : 'semana de ' + ini.toLocaleDateString('pt-BR');
+    } else {
+      ini = new Date(agora.getFullYear(), agora.getMonth() + this.offset, 1);
+      fim = new Date(ini.getFullYear(), ini.getMonth()+1, 1);
+      rotulo = this.offset===0 ? 'no mês' : 'em ' + meses[ini.getMonth()] + '/' + ini.getFullYear();
+    }
+    return {ini, fim, rotulo};
+  }
+  async buscar() {
+    const {ini, fim} = this.intervalo();
+    const chave = this.periodo + ':' + this.offset;
+    if (this.cache[chave]) return this.cache[chave];
+    const ids = ['casa','geladeira','servidor','multimidia','refletor_frente','lampada_sala','lampada_varanda','lampada_cozinha','lampada_quarto','lampada_banheiro','lampada_espelho','lampada_lavanderia','refletor_fundo']
+      .map(i => 'sensor.energia_consumo_' + i);
+    const res = await this._hass.callWS({
+      type: 'recorder/statistics_during_period',
+      start_time: ini.toISOString(), end_time: fim.toISOString(),
+      statistic_ids: ids, period: this.periodo === 'dia' ? 'hour' : 'day', types: ['change']
+    });
+    const valores = {};
+    for (const id of ids) valores[id] = (res[id] || []).reduce((soma, r) => soma + (r.change || 0), 0);
+    this.cache[chave] = valores;
+    return valores;
+  }
   render() {
     if (!this._hass) return;
     const p = this.periodo;
     const tarifa = this.v('sensor.tarifa_copel') || 1.0315;
-    const total = this.v(`sensor.energia_consumo_casa_${p}`);
+    const hist = this.offset !== 0 ? this.cache[this.periodo + ':' + this.offset] : null;
+    const val = (item) => hist ? (hist['sensor.energia_consumo_' + item] || 0) : this.v(`sensor.energia_consumo_${item}_${p}`);
+    const total = val('casa');
     const lamps = [
       ['refletor_frente','Refletor Frente'],['lampada_sala','Lâmpada Sala'],['lampada_varanda','Lâmpada Varanda'],
       ['lampada_cozinha','Lâmpada Cozinha'],['lampada_quarto','Lâmpada Quarto'],['lampada_banheiro','Lâmpada Banheiro'],
       ['lampada_espelho','Lâmpada Espelho'],['lampada_lavanderia','Lâmpada Lavanderia'],['refletor_fundo','Refletor Fundo']
-    ].map(([id,nome]) => ({id, nome, kwh: this.v(`sensor.energia_consumo_${id}_${p}`)}));
+    ].map(([id,nome]) => ({id, nome, kwh: val(id)}));
     const ilum = lamps.reduce((s,l)=>s+l.kwh,0);
     const grupos = [
-      {nome:'Geladeira', kwh:this.v(`sensor.energia_consumo_geladeira_${p}`), cor:'#2E7CD6', claro:'#B9D6F2'},
-      {nome:'Servidor', kwh:this.v(`sensor.energia_consumo_servidor_${p}`), cor:'#1E9E8A', claro:'#B7E4DC'},
-      {nome:'Multimídia', kwh:this.v(`sensor.energia_consumo_multimidia_${p}`), cor:'#7C5CD6', claro:'#D8CCF5'},
+      {nome:'Geladeira', kwh:val('geladeira'), cor:'#2E7CD6', claro:'#B9D6F2'},
+      {nome:'Servidor', kwh:val('servidor'), cor:'#1E9E8A', claro:'#B7E4DC'},
+      {nome:'Multimídia', kwh:val('multimidia'), cor:'#7C5CD6', claro:'#D8CCF5'},
       {nome:'Iluminação', kwh:ilum, cor:'#D99A2B', claro:'#F3DFB2'}
     ];
     const max = Math.max(...grupos.map(g=>g.kwh), 0.01);
     const ys = [46,140,234,328];
-    const rotulo = {dia:'hoje', semana:'na semana', mes:'no mês'}[p];
+    const rotulo = this.intervalo().rotulo;
     let svg = '<svg viewBox="0 0 384 374" style="width:100%;height:auto;display:block"><defs>';
     grupos.forEach((g,i)=>{ svg += `<linearGradient id="efg${i}" x1="0" x2="1"><stop offset="0%" stop-color="${g.cor}" stop-opacity=".55"/><stop offset="55%" stop-color="${g.claro}"/><stop offset="100%" stop-color="${g.claro}" stop-opacity=".35"/></linearGradient>`; });
     svg += '</defs>';
@@ -73,7 +110,7 @@ class EnergiaFluxoCard extends HTMLElement {
     const somaW = agora.reduce((s,a)=>s+a.w,0);
     this.innerHTML = `<ha-card style="background:linear-gradient(180deg,#FFFFFF,#F4F9FE);border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(0,60,110,.08)">
       <div style="letter-spacing:4px;font-size:14px;color:#16283C;font-weight:800"><span style="color:#2E7CD6">⚡</span> ENERGIA EM FLUXO</div>
-      <div style="font-size:14px;color:#5A7186;margin:5px 0 12px">Casa ${rotulo}: <b style="color:#2E7CD6">${this.fmt(total)} kWh</b> · ≈ R$ ${this.fmt(total*tarifa)}</div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:14px;color:#5A7186;margin:5px 0 12px"><button data-nav="-1" style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px">‹</button><span style="flex:1">Casa ${rotulo}: <b style="color:#2E7CD6">${this.fmt(total)} kWh</b> · ≈ R$ ${this.fmt(total*tarifa)}</span><button data-nav="1" ${this.offset>=0?'disabled':''} style="border:1px solid #CFE3F5;background:white;border-radius:10px;width:30px;height:30px;cursor:pointer;color:#2E7CD6;font-size:16px;${this.offset>=0?'opacity:.35':''}">›</button></div>
       <div style="display:flex;gap:10px;margin-bottom:6px">${pill('dia','DIA')}${pill('semana','SEMANA')}${pill('mes','MÊS')}</div>
       ${svg}
       <div style="font-size:12px;color:#778;margin:4px 0 10px">Toque num grupo para destacar · Iluminação abre os 9 itens</div>
@@ -81,7 +118,8 @@ class EnergiaFluxoCard extends HTMLElement {
       <div style="border:1px solid #CFE3F5;border-radius:16px;padding:12px"><span style="color:#2E7CD6">●</span> Agora <b style="color:#2E7CD6;font-size:20px">${Math.round(somaW)} W</b>
       <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px 4px;margin-top:11px">${agora.map(a=>`<div style="text-align:center"><div style="position:relative;width:42px;height:42px;margin:0 auto;border-radius:50%;background:${a.cor}1A;display:flex;align-items:center;justify-content:center;font-size:19px">${a.ic}<span style="position:absolute;top:-5px;right:-9px;background:${a.cor};color:white;border-radius:9px;padding:1px 5px;font-size:9.5px;font-weight:700">${Math.round(a.w)}W</span></div><div style="font-size:10.5px;color:#5A7186;margin-top:4px">${a.n}</div></div>`).join('')}</div></div>
     </ha-card>`;
-    this.querySelectorAll('[data-periodo]').forEach(b=>b.onclick=()=>{ this.periodo=b.dataset.periodo; this.render(); });
+    this.querySelectorAll('[data-periodo]').forEach(b=>b.onclick=()=>{ this.periodo=b.dataset.periodo; this.offset=0; this.render(); });
+    this.querySelectorAll('[data-nav]').forEach(b=>b.onclick=async()=>{ this.offset += Number(b.dataset.nav); if (this.offset>0) this.offset=0; if (this.offset!==0) await this.buscar(); this.render(); });
     this.querySelectorAll('[data-grupo]').forEach(g=>g.onclick=()=>{
       const i = Number(g.dataset.grupo);
       if (i===3) this.aberto = !this.aberto;
