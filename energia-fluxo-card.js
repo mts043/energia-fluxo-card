@@ -63,9 +63,14 @@ class EnergiaFluxoCard extends HTMLElement {
           <div style="height:6px;border-radius:3px;background:#EDF2F7;margin-top:5px"><div style="height:6px;border-radius:3px;width:${Math.max(2,l.kwh/maxL*100)}%;background:linear-gradient(90deg,#D99A2B,#7C5CD6)"></div></div></div>`).join('') +
         `<div style="color:#778;font-size:13px;margin-top:9px">Os 9 itens somam ${this.fmt(ilum)} kWh — ${total>0?Math.round(ilum/total*100):0}% da casa.</div></div>`;
     }
-    const agora = [['Geladeira','sensor.energia_geladeira_w'],['Servidor','sensor.energia_servidor_w'],['Multimídia','sensor.energia_multimidia_w']]
-      .map(([n,id])=>[n,this.v(id)]).filter(a=>a[1]>0);
-    const somaW = agora.reduce((s,a)=>s+a[1],0);
+    const agora = [
+      ['Geladeira','geladeira','🧊','#2E7CD6'],['Servidor','servidor','🖥️','#1E9E8A'],['Multimídia','multimidia','📺','#7C5CD6'],
+      ['Ref. Frente','refletor_frente','💡','#D99A2B'],['Ref. Fundo','refletor_fundo','💡','#D99A2B'],
+      ['Sala','lampada_sala','💡','#D99A2B'],['Cozinha','lampada_cozinha','💡','#D99A2B'],['Varanda','lampada_varanda','💡','#D99A2B'],
+      ['Lavanderia','lampada_lavanderia','💡','#D99A2B'],['Quarto','lampada_quarto','💡','#D99A2B'],
+      ['Banheiro','lampada_banheiro','💡','#D99A2B'],['Espelho','lampada_espelho','💡','#D99A2B']
+    ].map(([n,id,ic,cor])=>({n,ic,cor,w:this.v(`sensor.energia_${id}_w`)})).filter(a=>a.w>0);
+    const somaW = agora.reduce((s,a)=>s+a.w,0);
     this.innerHTML = `<ha-card style="background:linear-gradient(180deg,#FFFFFF,#F4F9FE);border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(0,60,110,.08)">
       <div style="letter-spacing:4px;font-size:14px;color:#16283C;font-weight:800"><span style="color:#2E7CD6">⚡</span> ENERGIA EM FLUXO</div>
       <div style="font-size:14px;color:#5A7186;margin:5px 0 12px">Casa ${rotulo}: <b style="color:#2E7CD6">${this.fmt(total)} kWh</b> · ≈ R$ ${this.fmt(total*tarifa)}</div>
@@ -74,7 +79,7 @@ class EnergiaFluxoCard extends HTMLElement {
       <div style="font-size:12px;color:#778;margin:4px 0 10px">Toque num grupo para destacar · Iluminação abre os 9 itens</div>
       ${detalhe}
       <div style="border:1px solid #CFE3F5;border-radius:16px;padding:12px"><span style="color:#2E7CD6">●</span> Agora <b style="color:#2E7CD6;font-size:20px">${Math.round(somaW)} W</b>
-      <div style="margin-top:9px">${agora.map(a=>`<span style="border:1px solid #CFE3F5;border-radius:18px;padding:6px 13px;margin:0 7px 7px 0;display:inline-block;font-size:13px">${a[0]} ${Math.round(a[1])} W</span>`).join('')}</div></div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px 4px;margin-top:11px">${agora.map(a=>`<div style="text-align:center"><div style="position:relative;width:42px;height:42px;margin:0 auto;border-radius:50%;background:${a.cor}1A;display:flex;align-items:center;justify-content:center;font-size:19px">${a.ic}<span style="position:absolute;top:-5px;right:-9px;background:${a.cor};color:white;border-radius:9px;padding:1px 5px;font-size:9.5px;font-weight:700">${Math.round(a.w)}W</span></div><div style="font-size:10.5px;color:#5A7186;margin-top:4px">${a.n}</div></div>`).join('')}</div></div>
     </ha-card>`;
     this.querySelectorAll('[data-periodo]').forEach(b=>b.onclick=()=>{ this.periodo=b.dataset.periodo; this.render(); });
     this.querySelectorAll('[data-grupo]').forEach(g=>g.onclick=()=>{
