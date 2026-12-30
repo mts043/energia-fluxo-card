@@ -135,6 +135,6 @@ class EnergiaFluxoCard extends HTMLElement {
     });
   }
 }
-customElements.define('energia-fluxo-card', EnergiaFluxoCard);
+if (!customElements.get('energia-fluxo-card')) customElements.define('energia-fluxo-card', EnergiaFluxoCard);
 window.customCards = window.customCards || [];
 window.customCards.push({type:'energia-fluxo-card', name:'Energia em Fluxo', description:'Fluxo vivo de energia da casa'});
